@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -44,6 +46,12 @@ public class HouseStatusService {
 
     @Autowired
     private MQTTConfig mqttConfig;
+
+    // ExecutorService - 공용 스레드 대신 사용할 스레드
+    // @Autowired
+    // @Qualifier("executor")
+    // private TaskExecutor executor;
+    private ExecutorService executor = Executors.newFixedThreadPool(5);
 
     /**
      * 농장 서버에 요청을 보내 아래의 데이터를 반환
@@ -148,7 +156,7 @@ public class HouseStatusService {
         MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
         mqttPublisherDTO.setTopic("core/topic/tolocal/device_01/in_tmp");
         mqttPublisherDTO.setMsg("get_in_tmp");
-        mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
+        mqttPublisherDTO.setRequest_id(1);
         
         mqttPublisher.sendMessage(mqttPublisherDTO);
 
@@ -189,162 +197,106 @@ public class HouseStatusService {
      * @param house_id
      * @return
      */
-    public Optional<List<MachineListDTO>> read_user_sensor_list(int house_id){
+    public CompletableFuture<List<MachineListDTO>> read_user_sensor_list(int house_id){
 
         // CompletableFuture 생성 및 Map에 저장
-        CompletableFuture future = new CompletableFuture<String>();
-        mqttConfig.add_future(future);
-
-        log.debug("HouseStatusService - read_user_sensor_list : Map에 future 추가 완료");
-
-        // house_id로 device_id 가져오기
-        String device_id = houseMapper.read_device_id(house_id);
-
-        // MQTT 메시지 발행
-        MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
-        mqttPublisherDTO.setTopic("core/topic/tolocal/" + device_id + "/user_sensor_list");
-        mqttPublisherDTO.setMsg("user_sensor_list");
-        mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
-
-        mqttPublisher.sendMessage(mqttPublisherDTO);
-
+        CompletableFuture<String> future = mqttPublisher.mqttService(house_id, "user_sensor_list", "user_sensor_list");
+        
         log.debug("HouseStatusService - read_user_sensor_list : MQTT 메시지 발행 후 결과 대기 중");
 
-        try {
-            // CompletableFuture 가 complete된 후 결과값을 String으로 변환
-            String data = future.get(10, TimeUnit.SECONDS).toString();
+        return future.thenApplyAsync(response -> {
+                            
+                            try {
+                               
+                                // json parser를 통해 Object로 변환
+                                JSONParser jsonParser = new JSONParser();
+                                JSONArray response_result = (JSONArray) jsonParser.parse(response); 
+                                log.info("HouseStatusService - read_user_sensor_list : Json 리스트 변환 : " + response_result.toString());
 
-            // json parser를 통해 Object로 변환
-            JSONParser jsonParser = new JSONParser();
-            JSONArray response_result = (JSONArray) jsonParser.parse(data); 
-            log.info("HouseStatusService - read_user_sensor_list : Json 리스트 변환 : " + response_result.toString());
+                                // 사용자에게 보낼 결과 값
+                                List<MachineListDTO> result = new ArrayList<>();
 
-            // 사용자에게 보낼 결과 값
-            List<MachineListDTO> result = new ArrayList<>();
+                                // List 처리
+                                for(Object o : response_result){
 
-            // List 처리
-            for(Object o : response_result){
+                                    // List 안의 요소를 JsonObject로 변환
+                                    JSONObject jsonObject = (JSONObject) o;
 
-                // List 안의 요소를 JsonObject로 변환
-                JSONObject jsonObject = (JSONObject) o;
+                                    MachineListDTO machineListDTO = new MachineListDTO();
+                                    machineListDTO.setUser_device_id(Integer.parseInt(jsonObject.get("user_device_id").toString()));
+                                    machineListDTO.setUser_device_name(jsonObject.get("user_device_name").toString());
+                                    machineListDTO.setDevice_type_short_name(jsonObject.get("device_type_short_name").toString());
+                                    machineListDTO.setUser_device_activate(Integer.parseInt(jsonObject.get("user_device_activate").toString()));
 
-                MachineListDTO machineListDTO = new MachineListDTO();
-                machineListDTO.setUser_device_id(Integer.parseInt(jsonObject.get("user_device_id").toString()));
-                machineListDTO.setUser_device_name(jsonObject.get("user_device_name").toString());
-                machineListDTO.setDevice_type_short_name(jsonObject.get("device_type_short_name").toString());
-                machineListDTO.setUser_device_activate(Integer.parseInt(jsonObject.get("user_device_activate").toString()));
+                                    result.add(machineListDTO);
+                                }
 
-                result.add(machineListDTO);
-            }
+                                log.debug("HouseStatusService - read_user_sensor_list : 성공적으로 {}를 전달받았습니다.", result.toString());
 
-            log.debug("HouseStatusService - read_user_sensor_list : 성공적으로 {}를 전달받았습니다.", result.toString());
+                                return result;
 
-            return Optional.of(result);
+                            } catch (ParseException e) {
 
-        } catch (InterruptedException e) {
-            log.error("HouseStatusService - read_user_sensor_list : InterruptedException 에러 발생");
-            return Optional.empty();
-        } catch (ExecutionException e) {
-            log.error("HouseStatusService - read_user_sensor_list : ExecutionException 에러 발생");
-            return Optional.empty();
-        } catch (TimeoutException e) {
-            log.error("HouseStatusService - read_user_sensor_list : TimeoutException 에러 발생");
-            return Optional.empty();
-        } catch (ParseException e) {
-            log.error("HouseStatusService - read_user_sensor_list : ParseException 에러 발생");
-            return Optional.empty();
-        } catch (NullPointerException e) {
-            log.error("HouseStatusService - read_user_sensor_list : NullPointerException 에러 발생");
-            return Optional.empty();
-        }
+                                // 예외는 whenComplete와 controller의 exceptionally에서 처리
+                                throw new RuntimeException(e);
+                            }
+
+                        }, executor)
+                        .whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.error("HouseStatusService - read_user_sensor_list : " + ex.getClass() + "예외 발생");
+                            }
+                        });
     }
 
 
-    public Optional<StatusDTO> read_double_house_status(String sensor_kind, int house_id) {
+    public CompletableFuture<StatusDTO> read_double_house_status(String sensor_kind, int house_id) {
         
         // CompletableFuture 생성 및 Map에 저장
-        CompletableFuture<String> future = new CompletableFuture<String>();
-        mqttConfig.add_future(future);
-
-        log.debug("HouseStatusService - read_house_status : Map에 future 추가 완료");
-
-        // house_id로 device_id 가져오기
-        String device_id = houseMapper.read_device_id(house_id);
-
-        // MQTT 메시지 발행
-        MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
-        mqttPublisherDTO.setTopic("core/topic/tolocal/" + device_id + "/" + sensor_kind);
-        mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
-        
-        mqttPublisher.sendMessage(mqttPublisherDTO);
+        CompletableFuture<String> future = mqttPublisher.mqttService(house_id, sensor_kind);
 
         log.debug("HouseStatusService - read_double_house_status : MQTT 메시지 발행 후 결과 대기 중");
 
-        try {
-            // CompletableFuture 가 complete된 후 결과값을 Double로 변환 후 반환
-            String data = future.get(10, TimeUnit.SECONDS);
+        return future.thenApplyAsync(response -> {
+                            
+                            log.debug("HouseStatusService - read_double_house_status : 성공적으로 {}를 전달받았습니다.", response);
 
-            log.debug("HouseStatusService - read_double_house_status : 성공적으로 {}를 전달받았습니다.", data);
+                            StatusDTO statusDTO = new StatusDTO();
+                            statusDTO.setDou_value(Double.parseDouble(response));
 
-            StatusDTO statusDTO = new StatusDTO();
-            statusDTO.setDou_value(Double.parseDouble(data));
+                            return statusDTO;
 
-            return Optional.of(statusDTO);
-
-        } catch (InterruptedException e) {
-            log.error("HouseStatusService - read_double_house_status : InterruptedException 에러 발생");
-            return Optional.empty();
-        } catch (ExecutionException e) {
-            log.error("HouseStatusService - read_double_house_status : ExecutionException 에러 발생");
-            return Optional.empty();
-        } catch (TimeoutException e) {
-            log.error("HouseStatusService - read_double_house_status : TimeoutException 에러 발생");
-            return Optional.empty();
-        }
+                        }, executor)
+                        .whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.error("HouseStatusService - read_double_house_status : " + ex.getClass() + "예외 발생");
+                            }
+                        });
     }
 
 
-    public Optional<StatusDTO> read_system_mode_status(int house_id) {
+    public CompletableFuture<StatusDTO> read_system_mode_status(int house_id) {
         
         // CompletableFuture 생성 및 Map에 저장
-        CompletableFuture<String> future = new CompletableFuture<String>();
-        mqttConfig.add_future(future);
-
-        log.debug("HouseStatusService - read_system_mode_status : Map에 future 추가 완료");
-
-        // house_id로 device_id 가져오기
-        String device_id = houseMapper.read_device_id(house_id);
-
-        // MQTT 메시지 발행
-        MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
-        mqttPublisherDTO.setTopic("core/topic/tolocal/" + device_id + "/system_mode");
-        mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
-        
-        mqttPublisher.sendMessage(mqttPublisherDTO);
+        CompletableFuture<String> future = mqttPublisher.mqttService(house_id, "system_mode");
 
         log.debug("HouseStatusService - read_system_mode_status : MQTT 메시지 발행 후 결과 대기 중");
 
-        try {
-            // CompletableFuture 가 complete된 후 결과값을 Double로 변환 후 반환
-            String data = future.get(10, TimeUnit.SECONDS);
+        return future.thenApplyAsync(response -> {
 
-            log.debug("HouseStatusService - read_system_mode_status : 성공적으로 {}를 전달받았습니다.", data);
+                            log.debug("HouseStatusService - read_system_mode_status : 성공적으로 {}를 전달받았습니다.", response);
 
-            StatusDTO statusDTO = new StatusDTO();
-            statusDTO.setStr_value(data);
+                            StatusDTO statusDTO = new StatusDTO();
+                            statusDTO.setStr_value(response);
 
-            return Optional.of(statusDTO);
+                            return statusDTO;
 
-        } catch (InterruptedException e) {
-            log.error("HouseStatusService - read_system_mode_status : InterruptedException 에러 발생");
-            return Optional.empty();
-        } catch (ExecutionException e) {
-            log.error("HouseStatusService - read_system_mode_status : ExecutionException 에러 발생");
-            return Optional.empty();
-        } catch (TimeoutException e) {
-            log.error("HouseStatusService - read_system_mode_status : TimeoutException 에러 발생");
-            return Optional.empty();
-        }
+                        }, executor)
+                        .whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.error("HouseStatusService - read_system_mode_status : " + ex.getClass() + "예외 발생");
+                            }
+                        });
     }
 
 

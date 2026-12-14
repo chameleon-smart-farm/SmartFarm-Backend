@@ -3,6 +3,8 @@ package com.smartfarm.chameleon.domain.house_status.api;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -66,27 +68,55 @@ public class HouseStatusController {
 
     @GetMapping("/user_sensor_list/{house_id}")
     @Operation(summary = "사용자 보유 센서 리스트 반환", description = "사용자가 보유하고 있는 센서의 리스트를 반환하는 API")
-    public ResponseEntity<List<MachineListDTO>> get_user_machine_list(@PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<List<MachineListDTO>>> get_user_machine_list(@PathVariable int house_id) {
         log.info("HouseStatusController : 사용자 보유 센서 리스트 반환 API");
-        return new ResponseEntity<List<MachineListDTO>>(houseStatusService.read_user_sensor_list(house_id).get(), HttpStatus.OK);
+
+        return houseStatusService.read_user_sensor_list(house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
 
     @GetMapping("/{sensor_kind}/get_double_sensor_info/{house_id}")
     @Operation(summary = "농장 센서 데이터 조회" , description = "각 센서의 데이터를 double 형태로 반환받는 API")
-    public ResponseEntity<StatusDTO> get_double_sensor_info(@PathVariable String sensor_kind, @PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<StatusDTO>> get_double_sensor_info(@PathVariable String sensor_kind, @PathVariable int house_id) {
 
         log.debug("HouseStatusController : MQTT 농장 센서 데이터 조회");
 
-        return new ResponseEntity<>(houseStatusService.read_double_house_status(sensor_kind, house_id).get(), HttpStatus.OK);
+        return houseStatusService.read_double_house_status(sensor_kind, house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
 
     @GetMapping("/get_system_mode_info/{house_id}")
     @Operation(summary = "시스템(제어) 모드 조회" , description = "시스템(제어) 모드를 string 형태로 반환받는 API")
-    public ResponseEntity<StatusDTO> get_string_sensor_info(@PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<StatusDTO>> get_string_sensor_info(@PathVariable int house_id) {
 
         log.debug("HouseStatusController : MQTT 농장 시스템(제어) 모드 조회");
 
-        return new ResponseEntity<>(houseStatusService.read_system_mode_status(house_id).get(), HttpStatus.OK);
+        return houseStatusService.read_system_mode_status(house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
 
 

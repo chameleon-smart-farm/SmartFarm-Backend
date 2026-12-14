@@ -24,6 +24,8 @@ import com.smartfarm.chameleon.global.jwt.JwtTokenProvider;
 import com.smartfarm.chameleon.global.redis.RedisService;
 import com.smartfarm.chameleon.global.rsa.RsaKeyHolder;
 
+import jakarta.servlet.DispatcherType;
+
 
 @EnableWebSecurity
 @Configuration
@@ -64,6 +66,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                                 .requestMatchers(Stream.concat(PUBLIC_URIS_EQUAL.stream(), PUBLIC_URIS_START.stream())
                                         .toArray(String[]::new)).permitAll() // 로그인 API는 인증 없이 접근 가능
+                                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll() // 비동기 스레드는 인증 없이 접근 가능
                                 .anyRequest().authenticated() // 나머지는 인증 필요
                 )
                 .addFilterBefore(new RateLimitFilter(bucketConfig), UsernamePasswordAuthenticationFilter.class)

@@ -1,16 +1,16 @@
 package com.smartfarm.chameleon.global.config;
 
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
 import org.json.simple.parser.JSONParser;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.ParseException;
@@ -60,10 +60,10 @@ public class MQTTConfig {
     private final String topic = "core/topic/tocloud/+/+";
 
     // 누적된 request 수, Map의 key로 동작한다.
-    private int request_count = 0;
+    private AtomicInteger request_count = new AtomicInteger();
 
     // CompletableFuture 객체가 저장될 request_list
-    private Map<Integer, CompletableFuture> request_list = new HashMap<Integer, CompletableFuture>();
+    private Map<Integer, CompletableFuture<String>> request_list = new ConcurrentHashMap<Integer, CompletableFuture<String>>();
 
     @Bean
     public MqttClientConnection awsIotMqtt(){
@@ -147,7 +147,7 @@ public class MQTTConfig {
                         // log.debug("MQTT - request_list 확인 : {}", request_list.values());
                         
                         // request_id가 있다면 RESTful API의 응답이므로 해당 RESTful API를 찾아서 응답 반환
-                        CompletableFuture future = request_list.get(Integer.parseInt(result.get("request_id").toString()));
+                        CompletableFuture<String> future = request_list.get(Integer.parseInt(result.get("request_id").toString()));
 
                         if(Objects.nonNull(future)){
 
@@ -182,19 +182,15 @@ public class MQTTConfig {
     }
 
     // Map에 request_id와 completableFuture를 지정
-    public void add_future(CompletableFuture completableFuture){
+    public int add_future(CompletableFuture<String> completableFuture){
 
         // request_count를 1 증가시킨 후 Map에 저장
-        request_list.put(++request_count, completableFuture);
+        int request_id = request_count.incrementAndGet();
+        request_list.put(request_id, completableFuture);
 
-        log.debug("MQTT - request_id {}에 completablaFuture 를 저장완료!", request_count);
+        log.debug("MQTT - request_id {}에 completablaFuture 를 저장완료!", request_id);
+
+        return request_id;
     }
-
-    // MQTT 메시지를 보낼 때 request_id를 지정하기 위해 호출
-    public int return_count(){
-        return request_count;
-    }
-
-
 
 }

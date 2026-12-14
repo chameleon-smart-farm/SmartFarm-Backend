@@ -1,6 +1,8 @@
 package com.smartfarm.chameleon.domain.house_machine.api;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -49,37 +51,84 @@ public class HouseMachineController {
 
     @GetMapping("/user_machine_list/{house_id}")
     @Operation(summary = "사용자 보유 기기 리스트 반환", description = "사용자가 보유하고 있는 기기의 리스트를 반환하는 API")
-    public ResponseEntity<List<MachineListDTO>> get_user_machine_list(@PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<List<MachineListDTO>>> get_user_machine_list(@PathVariable int house_id) {
         log.info("HouseMachineController : 사용자 보유 기기 리스트 반환 API");
-        return new ResponseEntity<List<MachineListDTO>>(houseMachineService.read_user_machine_list(house_id).get(), HttpStatus.OK);
+        return houseMachineService.read_user_machine_list(house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
     
     @GetMapping("/{machine_kind}/status/{house_id}")
     @Operation(summary = "기기 상태 반환", description = "기기 상태를 반환하는 API")
-    public ResponseEntity<MachineStatusDTO> get_machine_status(@PathVariable String machine_kind, @PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<MachineStatusDTO>> get_machine_status(@PathVariable String machine_kind, @PathVariable int house_id) {
         log.info("HouseMachineController : 기기 상태 반환 API");
-        return new ResponseEntity<>(houseMachineService.read_machine_status(machine_kind, house_id).get(), HttpStatus.OK);
+
+        return houseMachineService.read_machine_status(machine_kind, house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
 
     @PostMapping("/{machine_kind}/operate/{house_id}")
     @Operation(summary = "기기 동작 변경", description = "전달된 boolean 값에 따라 기기를 ON/OFF 하는 API")
-    public void update_machine_on_off(@PathVariable String machine_kind, @PathVariable int house_id, @RequestBody MachineStatusDTO status) {
+    public CompletableFuture<ResponseEntity<Void>> update_machine_on_off(@PathVariable String machine_kind, @PathVariable int house_id, @RequestBody MachineStatusDTO status) {
         log.info("HouseMachineController : 기기 동작 API");
-        houseMachineService.update_machine_on_off(machine_kind, house_id, status);
+
+        return houseMachineService.update_machine_on_off(machine_kind, house_id, status).thenApply(result -> new ResponseEntity<Void>(HttpStatus.OK))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<Void>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<Void>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
 
     @GetMapping("/{user_set_kind}/user_status/{house_id}")
     @Operation(summary = "사용자 세팅 반환", description = "사용자 세팅을 반환하는 API")
-    public ResponseEntity<MachineSetDTO> get_user_set_status (@PathVariable String user_set_kind, @PathVariable int house_id) {
+    public CompletableFuture<ResponseEntity<MachineSetDTO>> get_user_set_status (@PathVariable String user_set_kind, @PathVariable int house_id) {
         log.info("HouseMachineController : 사용자 세팅 반환 API");
-        return new ResponseEntity<>(houseMachineService.read_user_set_status(user_set_kind, house_id).get(), HttpStatus.OK);
+        return houseMachineService.read_user_set_status(user_set_kind, house_id).thenApply(result -> new ResponseEntity<>(result, (HttpStatus.OK)))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
     
     @PostMapping("/{user_set_kind}/user_operate/{house_id}")
     @Operation(summary = "사용자 세팅 변경", description = "전달된 double 값에 따라 사용자 세팅을 변경하는 API")
-    public void update_user_setting (@PathVariable String user_set_kind, @PathVariable int house_id, @RequestBody MachineSetDTO set_value) {
+    public CompletableFuture<ResponseEntity<Void>> update_user_setting (@PathVariable String user_set_kind, @PathVariable int house_id, @RequestBody MachineSetDTO set_value) {
         log.info("HouseMachineController : 사용자 세팅 변경 API");
-        houseMachineService.update_user_setting(user_set_kind, house_id, set_value);
+        return houseMachineService.update_user_setting(user_set_kind, house_id, set_value).thenApply(result -> new ResponseEntity<Void>(HttpStatus.OK))
+                                                                    .exceptionally(ex -> {
+                                                                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                                                                    
+                                                                            if (cause instanceof TimeoutException) {
+                                                                                return new ResponseEntity<Void>((HttpStatus.REQUEST_TIMEOUT));
+                                                                            }
+                                                                
+                                                                        return new ResponseEntity<Void>((HttpStatus.INTERNAL_SERVER_ERROR));
+                                                                    });
     }
     
 }
