@@ -15,7 +15,9 @@ import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 
 import com.smartfarm.chameleon.domain.house.dao.HouseMapper;
@@ -48,10 +50,10 @@ public class HouseStatusService {
     private MQTTConfig mqttConfig;
 
     // ExecutorService - 공용 스레드 대신 사용할 스레드
-    // @Autowired
-    // @Qualifier("executor")
-    // private TaskExecutor executor;
-    private ExecutorService executor = Executors.newFixedThreadPool(5);
+    @Autowired
+    @Qualifier("executor")
+    private TaskExecutor executor;
+    // private ExecutorService executor = Executors.newFixedThreadPool(5);
 
     /**
      * 농장 서버에 요청을 보내 아래의 데이터를 반환

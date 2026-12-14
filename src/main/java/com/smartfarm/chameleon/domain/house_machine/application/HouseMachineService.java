@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 
@@ -38,7 +39,8 @@ public class HouseMachineService {
 
     // ExecutorService - 공용 스레드 대신 사용할 스레드
     // private ExecutorService executor = Executors.newFixedThreadPool(5);
-    @Autowired 
+    @Autowired
+    @Qualifier("executor")
     private TaskExecutor executor;
 
     /**
