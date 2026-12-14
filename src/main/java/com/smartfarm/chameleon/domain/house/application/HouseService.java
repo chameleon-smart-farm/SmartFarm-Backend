@@ -3,9 +3,9 @@ package com.smartfarm.chameleon.domain.house.application;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -20,7 +20,6 @@ import com.smartfarm.chameleon.domain.house.dao.HouseMapper;
 import com.smartfarm.chameleon.domain.house.dto.HouseInfoDTO;
 import com.smartfarm.chameleon.domain.house.dto.UserHouseDTO;
 import com.smartfarm.chameleon.domain.mqtt.application.MqttPublisher;
-import com.smartfarm.chameleon.domain.mqtt.dto.MqttPublisherDTO;
 import com.smartfarm.chameleon.global.config.MQTTConfig;
 import com.smartfarm.chameleon.global.toHouse.HttpHouse;
 
@@ -43,6 +42,9 @@ public class HouseService {
     private MqttPublisher mqttPublisher;
 
     private final JSONParser parser = new JSONParser();
+
+    // ExecutorService - 공용 스레드 대신 사용할 스레드
+    private ExecutorService executor = Executors.newFixedThreadPool(10);
     
     /**
      * 농장 정보(농장 아이디, 농장 이름, 키우는 작물, 주소) 조회
@@ -53,75 +55,64 @@ public class HouseService {
      * @return : 농장 정보(농장 아이디, 농장 이름, 키우는 작물, 주소)가 저장된 List 반환
      */
     @Cacheable(value = "read_house_info")
-    public List<HouseInfoDTO> read_house(int user_pk){
+    public CompletableFuture<List<HouseInfoDTO>> read_house(int user_pk){
 
         // 사용자 pk로 농장 아이디, 농장 이름, 농장 디바이스 아이디가 담긴 List 받아오기
         List<UserHouseDTO> url_list = houseMapper.read_house_list(user_pk);
 
-        // 결과를 담을 List
-        List<HouseInfoDTO> result = new ArrayList<>();
+        // 결과를 담을 List - CompletableFuture<HouseInfoDTO>객체를 저장
+        List<CompletableFuture<HouseInfoDTO>> result = new ArrayList<>();
 
-        // 백엔드 요청
+        // 백엔드 요청 - 각 요청의 반환 값은 CompletableFuture<HouseInfoDTO>객체이다.
         for(UserHouseDTO h : url_list){
 
-            // 결과 생성 1 - 농장 아이디, 농장 이름 저장
-            HouseInfoDTO info_result = new HouseInfoDTO();
-            info_result.setHouse_id(h.getHouse_id());
-            info_result.setHouse_name(h.getHouse_name());
-            info_result.setHouse_crop(new String());
-            info_result.setHouse_add(new String());
-
             // CompletableFuture 생성 및 Map에 저장
-            CompletableFuture<String> future = new CompletableFuture<String>();
-            mqttConfig.add_future(future);
-
-            log.debug("HouseService - read_house : Map에 future 추가 완료");
-
-            // device_id 추출
-            String device_id = h.getDevice_id();
-
-            MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
-            mqttPublisherDTO.setTopic("core/topic/tolocal/" + device_id + "/house_info_list");
-            mqttPublisherDTO.setMsg("house_info_list");
-            mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
-
-            mqttPublisher.sendMessage(mqttPublisherDTO);
+            CompletableFuture<String> future = mqttPublisher.mqttService(h.getHouse_id(), "house_info_list", "house_info_list");
 
             log.debug("HouseService - read_house : MQTT 메시지 발행 후 결과 대기 중");
             
-            try {
-                // CompletableFuture 가 complete된 후 결과값을 Double로 변환 후 반환
-                String data = future.get(10, TimeUnit.SECONDS);
+            result.add(future.thenApplyAsync(response -> {
+                            
+                        log.debug("HouseService - read_house : 성공적으로 {}를 전달받았습니다.", response);
 
-                log.debug("HouseService - read_house : 성공적으로 {}를 전달받았습니다.", data);
+                        try {
 
-                JSONObject json_result = (JSONObject) parser.parse(data);
+                            // 결과 생성 1 - 농장 아이디, 농장 이름 저장
+                            HouseInfoDTO info_result = new HouseInfoDTO();
+                            info_result.setHouse_id(h.getHouse_id());
+                            info_result.setHouse_name(h.getHouse_name());
 
-                // 결과 생성 2 - 농장 작물, 농장 주소 저장
-                info_result.setHouse_crop(json_result.get("house_crop").toString());
-                info_result.setHouse_add(json_result.get("house_add").toString());
+                            JSONObject json_result = (JSONObject) parser.parse(response);
 
-            } catch (InterruptedException e) {
-                log.error("HouseService - read_house : InterruptedException 에러 발생");
-            } catch (ExecutionException e) {
-                log.error("HouseService - read_house : ExecutionException 에러 발생");
-            } catch (TimeoutException e) {
-                log.error("HouseService - read_house : TimeoutException 에러 발생");
-            } catch (ParseException e) {
-                log.error("HouseService - read_house : TimeoutException 에러 발생");
-            }
+                            // 결과 생성 2 - 농장 작물, 농장 주소 저장
+                            info_result.setHouse_crop(json_result.get("house_crop").toString());
+                            info_result.setHouse_add(json_result.get("house_add").toString());
 
-            // 결과 리스트에 객체 추가
-            result.add(info_result);
-            
+                            return info_result;
+
+                        } catch (ParseException e) {
+
+                            // 예외는 whenComplete와 controller의 exceptionally에서 처리
+                            throw new RuntimeException(e);
+                        }
+
+                    }, executor)
+                    .whenComplete((rs, ex) -> {
+                        if (ex != null) {
+                            log.error("HouseService - read_house : " + ex.getClass() + "예외 발생");
+                        }
+                    }));
+              
         }
 
-        // 결과 출력
-        for(HouseInfoDTO h : result){
-            log.info(h.toString());
-        }
-
-        return result;
+        // 각 CompletableFuture<HouseInfoDTO>객체의 결과값을 하나의 list로 묶어 반환한다.
+        // allof의 인자는 배열을 받기 때문에 우선 list를 배열로 변환한다. 
+        // 이때 반환 값은 List<HouseInfoDTO> Type의 CompletableFuture이다.
+        return CompletableFuture.allOf(result.toArray(new CompletableFuture[0]))
+                            .thenApply(r -> {
+                                return result.stream().map(CompletableFuture::join)
+                                                .collect(Collectors.toList());
+                            });         
         
     }
 
@@ -146,43 +137,23 @@ public class HouseService {
      */
     @CacheEvict(value = {"read_house_name_list", "read_house_info"}, key="#p0")
     @Transactional
-    public void update_house_name(int user_pk, HouseInfoDTO houseInfoDto){
+    public CompletableFuture<String> update_house_name(int user_pk, HouseInfoDTO houseInfoDto){
 
         // 농장 아이디로 농장 이름 변경
         houseMapper.update_house_name(houseInfoDto);
 
         // CompletableFuture 생성 및 Map에 저장
-        CompletableFuture<String> future = new CompletableFuture<String>();
-        mqttConfig.add_future(future);
-
-        log.debug("HouseService - update_house_name : Map에 future 추가 완료");
-
-        // house_id로 device_id 가져오기
-        String device_id = houseMapper.read_device_id(houseInfoDto.getHouse_id());
-
-        // MQTT 메시지 발행
-        MqttPublisherDTO mqttPublisherDTO = new MqttPublisherDTO();
-        mqttPublisherDTO.setTopic("core/topic/tolocal/" + device_id + "/house_info_update");
-        mqttPublisherDTO.setMsg("house_info_update");
-        mqttPublisherDTO.setRequest_id(mqttConfig.return_count());
-        
-        mqttPublisher.sendDTO(mqttPublisherDTO, houseInfoDto);
+        CompletableFuture<String> future = mqttPublisher.mqttService(houseInfoDto.getHouse_id(), "house_info_update", "house_info_update", houseInfoDto);
 
         log.debug("HouseService - update_house_name : MQTT 메시지 발행 후 결과 대기 중");
 
-        try {
-            // CompletableFuture 가 complete된 후 결과값을 Double로 변환 후 반환
-            String data = future.get(10, TimeUnit.SECONDS).toString();
-
-            log.debug("HouseService - update_house_name : 성공적으로 {}를 전달받았습니다.", data);
-
-        } catch (InterruptedException e) {
-            log.error("HouseService - update_house_name : InterruptedException 에러 발생");
-        } catch (ExecutionException e) {
-            log.error("HouseService - update_house_name : ExecutionException 에러 발생");
-        } catch (TimeoutException e) {
-            log.error("HouseService - update_house_name : TimeoutException 에러 발생");
-        }
+        return future.whenComplete((result, ex) -> {
+                            if (ex != null) {
+                                log.error("HouseService - update_house_name : " + ex.getClass() + "예외 발생");
+                            }else {
+                                log.debug("HouseService - update_house_name : 성공적으로 {}를 전달받았습니다.", result);
+                            }
+                        });
 
     }
 
@@ -193,7 +164,7 @@ public class HouseService {
      */
     @CacheEvict(value = {"read_house_name_list", "read_house_info"}, key="#p0")
     @Transactional
-    public void add_house(int USER_PK, HouseInfoDTO houseInfoDto){
+    public CompletableFuture<String> add_house(int USER_PK, HouseInfoDTO houseInfoDto){
 
         // USER_PK와 HOSUE_ID DTO에 저장
         UserHouseDTO userHouseDTO = new UserHouseDTO();
@@ -204,7 +175,7 @@ public class HouseService {
         houseMapper.add_house(userHouseDTO);
 
         // 농장 아이디로 농장 이름과 키우는 작물 수정
-        update_house_name(USER_PK,houseInfoDto);
+        return update_house_name(USER_PK,houseInfoDto);
 
     }
 
