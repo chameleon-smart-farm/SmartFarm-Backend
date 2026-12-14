@@ -11,8 +11,10 @@ import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 import org.json.simple.parser.ParseException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +46,9 @@ public class HouseService {
     private final JSONParser parser = new JSONParser();
 
     // ExecutorService - 공용 스레드 대신 사용할 스레드
-    private ExecutorService executor = Executors.newFixedThreadPool(10);
+    @Autowired
+    @Qualifier("executor")
+    private TaskExecutor executor;
     
     /**
      * 농장 정보(농장 아이디, 농장 이름, 키우는 작물, 주소) 조회
